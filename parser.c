@@ -3,7 +3,6 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include <string.h>
-#include <ctype.h>
 
 #define MAX_TOKENS 1000
 
@@ -90,18 +89,18 @@ void tokenize(FILE *sourceFile)
             line++;
         }
 
-        if (isspace(ch))
+        if (isspace((unsigned char)ch))
         {
             continue;
         }
 
-        if (isalpha(ch) || ch == '_')
+        if (isalpha((unsigned char)ch) || ch == '_')
         {
             int index = 0;
-            while (isalnum(ch) || ch == '_')
+            while (isalnum((unsigned char)ch) || ch == '_')
             {
 
-                if (index >= sizeof(Characterbuffer) - 1)
+                if ((size_t)index >= sizeof(Characterbuffer) - 1)
                 {
                     fprintf(stderr, "Word is too long\n");
                     exit(EXIT_FAILURE);
@@ -139,13 +138,13 @@ void tokenize(FILE *sourceFile)
             }
         }
 
-        else if (isdigit(ch))
+        else if (isdigit((unsigned char)ch))
         {
             int index = 0;
-            while (isdigit(ch))
+            while (isdigit((unsigned char)ch))
             {
 
-                if (index >= sizeof(Characterbuffer) - 1)
+                if ((size_t)index >= sizeof(Characterbuffer) - 1)
                 {
                     fprintf(stderr, "Word is too long\n");
                     exit(EXIT_FAILURE);
@@ -187,9 +186,38 @@ void tokenize(FILE *sourceFile)
                     addToken(MULTI, symbol, line);
                     break;
 
-                case '/':
-                    addToken(DIV, symbol, line);
+                case '/': {
+                    int next = fgetc(sourceFile);
+
+                    if (next == '/') {
+                        while ((next = fgetc(sourceFile)) != EOF && next != '\n') {
+                        }
+                        if (next == '\n') {
+                            line++;
+                        }
+                    } else if (next == '*') {
+                        int previous = '\0';
+                        while ((next = fgetc(sourceFile)) != EOF) {
+                            if (next == '\n') {
+                                line++;
+                            }
+                            if (previous == '*' && next == '/') {
+                                break;
+                            }
+                            previous = next;
+                        }
+                        if (next == EOF) {
+                            fprintf(stderr, "Unterminated block comment at line %d\n", line);
+                            exit(EXIT_FAILURE);
+                        }
+                    } else {
+                        addToken(DIV, symbol, line);
+                        if (next != EOF) {
+                            ungetc(next, sourceFile);
+                        }
+                    }
                     break;
+                }
 
                 case '(':
                     addToken(LPAREN, symbol, line);
@@ -223,9 +251,57 @@ void tokenize(FILE *sourceFile)
     }
     
     if (!ferror(sourceFile)) {
-    addToken(ENDOFFILE, "", line);
+        addToken(ENDOFFILE, "", line);
+
 }
+
 }
+
+int currentToken = 0;
+
+void TokenNext(TokenType expected) {
+
+    if (tokens[currentToken].Tokentype == expected) {
+        currentToken++;
+    }
+    else {
+        printf("Syntax Error at line %d\n",
+               tokens[currentToken].lineNumber);
+        exit(EXIT_FAILURE);
+    }
+}
+
+// int x = 10;
+void parseDeclaration() {
+
+    TokenNext(INT);
+    TokenNext(ID);
+    TokenNext(ASSIGN);
+    TokenNext(NUMBER);
+    TokenNext(SEMICOLEN);
+
+}
+
+void parsePrintStatement(void) {
+    expect(PRINT);
+    expect(LPAREN);
+
+    if (tokens[currentToken].Tokentype == NUMBER ||
+        tokens[currentToken].Tokentype == ID) {
+        currentToken++;
+    }
+    else {
+        printf("Syntax Error at line %d\n",
+               tokens[currentToken].lineNumber);
+        exit(EXIT_FAILURE);
+    }
+
+    expect(RPAREN);
+    expect(SEMICOLEN);
+}
+
+
+
 
 int main(int argc, char *argv[])
 {
@@ -254,11 +330,15 @@ int main(int argc, char *argv[])
 
     fclose(sourceFile);
 
-    for (int i = 0; i < tokenCount; i++)
-    {
-        printf("Token %d: type=%d, lexeme=%s, line=%d\n",
-               i, tokens[i].Tokentype, tokens[i].lexeme, tokens[i].lineNumber);
-    }
+    currentToken = 0;
+
+    parseDeclaration();
+
+    TokenNext(ENDOFFILE);
+
+    printf("Parsing successful!\n");
+
+    
 
     return 0;
 }
